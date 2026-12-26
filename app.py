@@ -1,4 +1,4 @@
-"""Electionweb voter search and phone-number entry app (Gradio + Google Sheets).
+"""Electionweb voter search and phone-number entry app (HTML/CSS/JS + FastAPI + Google Sheets).
 
 Data source priority:
   1. Google Sheets, when GOOGLE_SHEET_ID and a service-account key are available
@@ -16,12 +16,9 @@ import shutil
 import threading
 from pathlib import Path
 
-import gradio as gr
-import pandas as pd
 
 APP_DIR = Path(__file__).resolve().parent
 MAIN_SHEET = "All Voters"
-MAX_ROWS = 100  # rows shown in the results table (keeps phones fast)
 
 CANONICAL = [
     "Part No",
@@ -505,13 +502,13 @@ class Store:
             if local:
                 self.backend = LocalBackend(local)
                 self.banner = (
-                    f"⚠️ **{problem}**  \n"
-                    f"Running in **local test mode** using the file **{local.name}**. "
+                    f"⚠️ {problem} "
+                    f"Running in local test mode using the file {local.name}. "
                     "Changes are saved to that file on the server, not to Google Sheets."
                 )
             else:
                 self.backend = None
-                self.banner = f"⚠️ **{problem}**  \nNo local .xlsx file was found either, so there is no data to show yet."
+                self.banner = f"⚠️ {problem} No local .xlsx file was found either, so there is no data to show yet."
 
     def refresh(self):
         with self.lock:
@@ -531,22 +528,6 @@ class Store:
         vals = {cell_str(r.get("Part No")) for r in self.records if cell_str(r.get("Part No"))}
         return sorted(vals, key=lambda v: (0, int(v)) if v.isdigit() else (1, v))
 
-    def stats_html(self) -> str:
-        total = len(self.records)
-        filled = sum(1 for r in self.records if cell_str(r.get("Phone Number")))
-        jjm = sum(1 for r in self.records if cell_str(r.get("JJM NO")))
-        src = self.backend.label if self.backend else "No data source"
-        if self.sheet_title:
-            src += f" · {self.sheet_title}"
-        return (
-            '<div class="stats">'
-            f'<div class="stat"><div class="n">{total:,}</div><div class="l">Total records</div></div>'
-            f'<div class="stat ok"><div class="n">{filled:,}</div><div class="l">Phone filled</div></div>'
-            f'<div class="stat warn"><div class="n">{total - filled:,}</div><div class="l">Phone remaining</div></div>'
-            f'<div class="stat"><div class="n">{jjm:,}</div><div class="l">JJM NO filled</div></div>'
-            f'</div><div class="src">{src}</div>'
-        )
-
     def search(self, query: str, part: str, missing_only: bool) -> list[int]:
         tokens = [t for t in re.split(r"\s+", (query or "").strip().lower()) if t]
         out = []
@@ -561,10 +542,6 @@ class Store:
                     continue
             out.append(i)
         return out
-
-    def table(self, indices: list[int]) -> pd.DataFrame:
-        rows = [[cell_str(self.records[i].get(f)) for f in DISPLAY_FIELDS] for i in indices[:MAX_ROWS]]
-        return pd.DataFrame(rows, columns=DISPLAY_FIELDS)
 
     def update(self, idx, phone, jjm) -> str:
         with self.lock:
@@ -609,240 +586,140 @@ STORE = Store()
 STORE.refresh()
 
 
+
 # --------------------------------------------------------------------------- #
-# UI callbacks
+# JSON API + static frontend (FastAPI)
 # --------------------------------------------------------------------------- #
-def banner_md() -> str:
-    parts = []
-    if STORE.banner:
-        parts.append(STORE.banner)
-    if STORE.error:
-        parts.append(f"❌ **{STORE.error}**")
-    return "\n\n".join(parts)
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+
+STATIC_DIR = APP_DIR / "static"
 
 
-def part_choices():
-    return ["All Parts"] + STORE.parts()
+def public_record(i: int, r: dict) -> dict:
+    d = {k: cell_str(r.get(k)) for k in CANONICAL}
+    d["id"] = i
+    d["row"] = r.get("_row")
+    return d
 
 
-def results_label(indices: list[int]) -> str:
-    n = len(indices)
-    if n == 0:
-        return "No matching voters."
-    if n > MAX_ROWS:
-        return f"**{n:,} matches.** Showing the first {MAX_ROWS}. Type more to narrow the search. Tap a row to edit it."
-    return f"**{n:,} match{'es' if n != 1 else ''}.** Tap a row to edit it."
-
-
-def do_search(query, part, missing_only):
+def snapshot() -> dict:
     with STORE.lock:
-        idx = STORE.search(query, part, missing_only)
-        return STORE.table(idx), results_label(idx), idx[:MAX_ROWS]
+        records = [public_record(i, r) for i, r in enumerate(STORE.records)]
+        total = len(records)
+        phone = sum(1 for r in records if r["Phone Number"])
+        jjm = sum(1 for r in records if r["JJM NO"])
+        kind = STORE.backend.kind if STORE.backend else "none"
+        return {
+            "ok": True,
+            "source": kind,
+            "source_label": STORE.backend.label if STORE.backend else "No data source",
+            "sheet_title": STORE.sheet_title,
+        "spreadsheet_title": getattr(getattr(STORE.backend, "book", None), "title", "") if STORE.backend else "",
+            "connected": kind == "sheets",
+            "banner": STORE.banner,
+            "error": STORE.error,
+            "parts": STORE.parts(),
+            "stats": {
+                "total": total,
+                "phone_filled": phone,
+                "phone_remaining": total - phone,
+                "jjm_filled": jjm,
+            },
+            "records": records,
+        }
 
 
-def on_refresh(query, part, missing_only):
-    STORE.refresh()
-    table, label, visible = do_search(query, part, missing_only)
-    choices = part_choices()
-    value = part if part in choices else "All Parts"
-    return banner_md(), STORE.stats_html(), gr.update(choices=choices, value=value), table, label, visible
-
-
-def detail_md(idx) -> str:
-    if idx is None or idx < 0 or idx >= len(STORE.records):
-        return "Tap a row in the results above to select a voter."
-    r = STORE.records[idx]
-    lines = [f"### {cell_str(r.get('Name')) or '(no name)'}", "| Field | Value |", "|---|---|"]
-    for key in ["Part No", "Serial No", "EPIC No", "Relation Type", "Relation Name", "House Number",
-                "Section / Village", "Age", "Gender", "Phone Number", "JJM NO"]:
-        lines.append(f"| {key} | {cell_str(r.get(key)).replace('|', '/')} |")
-    return "\n".join(lines)
-
-
-def on_select(visible, evt: gr.SelectData):
-    try:
-        row = evt.index[0] if isinstance(evt.index, (list, tuple)) else int(evt.index)
-    except Exception:
-        row = None
-    if row is None or not visible or row < 0 or row >= len(visible):
-        return None, detail_md(None), "", "", ""
-    idx = visible[row]
-    r = STORE.records[idx]
-    return idx, detail_md(idx), cell_str(r.get("Phone Number")), cell_str(r.get("JJM NO")), ""
-
-
-def on_save(idx, phone, jjm, query, part, missing_only):
-    try:
-        notes = STORE.update(idx, phone, jjm)
-        r = STORE.records[idx]
-        msg = (
-            f"✅ Saved **{cell_str(r.get('Name'))}** (Part {cell_str(r.get('Part No'))}, "
-            f"Serial {cell_str(r.get('Serial No'))}). "
-            f"Phone: {cell_str(r.get('Phone Number')) or '—'} · JJM NO: {cell_str(r.get('JJM NO')) or '—'}  \n"
-            f"Updated: {notes}"
-        )
-    except Exception as e:
-        msg = f"❌ Not saved: {e}"
-    table, label, visible = do_search(query, part, missing_only)
-    return msg, STORE.stats_html(), table, label, visible, detail_md(idx)
-
-
-def on_add(name, rel_name, rel_type, house, age, gender, part, serial, village, epic, jjm, phone):
-    rec = {
-        "Part No": part,
-        "Section / Village": village,
-        "Serial No": serial,
-        "EPIC No": epic,
-        "Name": name,
-        "Relation Type": rel_type,
-        "Relation Name": rel_name,
-        "House Number": house,
-        "Age": age,
-        "Gender": gender,
-        "JJM NO": jjm,
-        "Phone Number": phone,
+def find_index(payload: dict) -> int:
+    """Find the cached record the client is editing, verifying its identity."""
+    expected = {
+        "_row": payload.get("row"),
+        "EPIC No": cell_str(payload.get("epic")),
+        "Part No": cell_str(payload.get("part")),
+        "Serial No": cell_str(payload.get("serial")),
+        "Name": cell_str(payload.get("name")),
     }
     try:
-        notes = STORE.add(rec)
-        msg = f"✅ Added **{cell_str(name)}**. Written to: {notes}"
-        clear = True
+        row = int(payload.get("row"))
+    except (TypeError, ValueError):
+        row = None
+    if row is not None:
+        for i, r in enumerate(STORE.records):
+            if r.get("_row") == row and same_voter(r, expected):
+                return i
+    matches = [i for i, r in enumerate(STORE.records) if same_voter(r, expected)]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise LookupError("Could not find this voter. Press Refresh and try again.")
+    raise LookupError("More than one matching voter; not saving to avoid overwriting the wrong row.")
+
+
+app = FastAPI(title="Electionweb Voter Search", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True, "source": STORE.backend.kind if STORE.backend else "none", "records": len(STORE.records)}
+
+
+@app.get("/api/voters")
+def api_voters():
+    return JSONResponse(snapshot(), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/refresh")
+def api_refresh():
+    STORE.refresh()
+    return JSONResponse(snapshot(), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/update")
+async def api_update(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Invalid request."}, status_code=400)
+    if not isinstance(payload, dict):
+        return JSONResponse({"ok": False, "error": "Invalid request."}, status_code=400)
+    try:
+        with STORE.lock:
+            idx = find_index(payload)
+            notes = STORE.update(idx, payload.get("phone", ""), payload.get("jjm", ""))
+            rec = public_record(idx, STORE.records[idx])
+        snap = snapshot()
+        return {"ok": True, "record": rec, "notes": notes, "stats": snap["stats"]}
+    except (ValueError, LookupError, RuntimeError) as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:
-        msg = f"❌ Not added: {e}"
-        clear = False
-    parts = gr.update(choices=part_choices())
-    fields = [""] * 12 if clear else [gr.update()] * 12
-    return (msg, STORE.stats_html(), parts, *fields)
+        return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=500)
 
 
-# --------------------------------------------------------------------------- #
-# UI
-# --------------------------------------------------------------------------- #
-CSS = """
-.gradio-container {max-width: 1100px !important; margin: auto;}
-.stats {display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0;}
-.stat {flex: 1 1 120px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; background: #f8fafc; text-align: center;}
-.stat .n {font-size: 1.5rem; font-weight: 700; color: #0f172a;}
-.stat .l {font-size: 0.8rem; color: #475569;}
-.stat.ok .n {color: #15803d;}
-.stat.warn .n {color: #b45309;}
-.src {font-size: 0.78rem; color: #64748b; margin-bottom: 4px;}
-@media (max-width: 640px) {
-  .gradio-container {padding: 6px !important;}
-  .stat .n {font-size: 1.25rem;}
-  button {min-height: 44px;}
-}
-"""
-
-try:
-    _MAJOR = int(gr.__version__.split(".")[0])
-except Exception:
-    _MAJOR = 5
-
-_blocks_kwargs = {"title": "Electionweb Voter Search"}
-if _MAJOR < 6:
-    _blocks_kwargs.update(css=CSS, theme=gr.themes.Soft())
-
-with gr.Blocks(**_blocks_kwargs) as demo:
-    gr.Markdown(
-        "# 🗳️ Electionweb Voter Search\n"
-        "Search a voter by name, EPIC, house number or village, then add their phone number."
-    )
-    banner = gr.Markdown(banner_md())
-    stats = gr.HTML(STORE.stats_html())
-
-    with gr.Tabs():
-        with gr.Tab("Search & Update"):
-            with gr.Row():
-                search_box = gr.Textbox(
-                    label="Search",
-                    placeholder="Name, relative's name, EPIC, house no, village, phone…",
-                    scale=4,
-                )
-                refresh_btn = gr.Button("🔄 Refresh from Sheet", scale=1)
-            with gr.Row():
-                part_dd = gr.Dropdown(choices=part_choices(), value="All Parts", label="Part", scale=2)
-                missing_cb = gr.Checkbox(label="Missing phone only", value=False, scale=1)
-            results_info = gr.Markdown(results_label(list(range(len(STORE.records)))))
-            results = gr.Dataframe(
-                value=STORE.table(list(range(len(STORE.records)))),
-                headers=DISPLAY_FIELDS,
-                interactive=False,
-                wrap=True,
-                max_height=420,
-                label="Results",
-            )
-            visible_state = gr.State(list(range(min(MAX_ROWS, len(STORE.records)))))
-            selected_state = gr.State(None)
-
-            gr.Markdown("## Edit selected voter")
-            detail = gr.Markdown(detail_md(None))
-            with gr.Row():
-                phone_in = gr.Textbox(label="Phone Number", placeholder="e.g. 9876543210")
-                jjm_in = gr.Textbox(label="JJM NO", placeholder="JJM number")
-            save_btn = gr.Button("💾 Save Phone / JJM to Sheet", variant="primary")
-            save_msg = gr.Markdown("")
-
-        with gr.Tab("Add Voter"):
-            gr.Markdown("Add a new voter. It is appended to **All Voters** and to the matching **Part** sheet.")
-            with gr.Row():
-                a_name = gr.Textbox(label="Name *")
-                a_rel_name = gr.Textbox(label="Relation Name")
-            with gr.Row():
-                a_rel_type = gr.Dropdown(
-                    choices=["Fathers", "Husbands", "Mothers", "Others"], value=None,
-                    label="Relation Type", allow_custom_value=True,
-                )
-                a_house = gr.Textbox(label="House Number")
-            with gr.Row():
-                a_age = gr.Textbox(label="Age")
-                a_gender = gr.Dropdown(
-                    choices=["Male", "Female", "Third Gender"], value=None, label="Gender", allow_custom_value=True
-                )
-            with gr.Row():
-                a_part = gr.Textbox(label="Part No *", placeholder="e.g. 119")
-                a_serial = gr.Textbox(label="Serial No")
-            with gr.Row():
-                a_village = gr.Textbox(label="Section / Village")
-                a_epic = gr.Textbox(label="EPIC No")
-            with gr.Row():
-                a_jjm = gr.Textbox(label="JJM NO")
-                a_phone = gr.Textbox(label="Phone Number")
-            add_btn = gr.Button("➕ Add Voter", variant="primary")
-            add_msg = gr.Markdown("")
-
-    search_inputs = [search_box, part_dd, missing_cb]
-    search_outputs = [results, results_info, visible_state]
-
-    for comp_event in (search_box.change, search_box.submit, part_dd.change, missing_cb.change):
-        comp_event(do_search, search_inputs, search_outputs, show_progress="hidden")
-
-    refresh_outputs = [banner, stats, part_dd, results, results_info, visible_state]
-    refresh_btn.click(on_refresh, search_inputs, refresh_outputs)
-    demo.load(on_refresh, search_inputs, refresh_outputs)
-
-    results.select(
-        on_select,
-        [visible_state],
-        [selected_state, detail, phone_in, jjm_in, save_msg],
-        show_progress="hidden",
-    )
-    save_btn.click(
-        on_save,
-        [selected_state, phone_in, jjm_in, *search_inputs],
-        [save_msg, stats, results, results_info, visible_state, detail],
-    )
-    add_fields = [a_name, a_rel_name, a_rel_type, a_house, a_age, a_gender, a_part, a_serial,
-                  a_village, a_epic, a_jjm, a_phone]
-    add_btn.click(on_add, add_fields, [add_msg, stats, part_dd, *add_fields])
-
-
-def launch_kwargs() -> dict:
-    kwargs = {"server_name": "0.0.0.0", "server_port": int(os.environ.get("PORT", 7860))}
-    if _MAJOR >= 6:  # Gradio 6 moved theme/css from Blocks() to launch()
-        kwargs["css"] = CSS
-        kwargs["theme"] = gr.themes.Soft()
-    return kwargs
+@app.post("/api/add")
+async def api_add(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Invalid request."}, status_code=400)
+    if not isinstance(payload, dict):
+        return JSONResponse({"ok": False, "error": "Invalid request."}, status_code=400)
+    record = {k: payload.get(k, "") for k in CANONICAL}
+    try:
+        notes = STORE.add(record)
+    except (ValueError, LookupError, RuntimeError) as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=500)
+    snap = snapshot()
+    return {"ok": True, "notes": notes, "data": snap}
 
 
 if __name__ == "__main__":
-    demo.launch(**launch_kwargs())
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 7860)), log_level="info")

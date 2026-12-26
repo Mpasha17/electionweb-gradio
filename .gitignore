@@ -5,3 +5,6 @@ venv/
 .env
 service_account.json
 *.xlsx
+*.csv
+*.json
+!render.yaml

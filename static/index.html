@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Electionweb Voter Search</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --text: #111827;
+    --muted: #4b5563;
+    --faint: #6b7280;
+    --border: #e5e7eb;
+    --border-strong: #d1d5db;
+    --accent: #1d4ed8;
+    --accent-soft: #eff6ff;
+    --ok: #15803d;
+    --ok-bg: #ecfdf3;
+    --ok-border: #bbf7d0;
+    --warn: #b45309;
+    --warn-bg: #fff7ed;
+    --warn-border: #fed7aa;
+    --danger: #b91c1c;
+    --radius: 14px;
+    --shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 14px 48px; }
+
+  /* Header */
+  header.top {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: saturate(1.2) blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+  .top-inner {
+    max-width: 1080px; margin: 0 auto; padding: 10px 14px;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .brand { flex: 1 1 auto; min-width: 0; }
+  .brand h1 { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
+  .brand .sub { font-size: 0.8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .actions { display: flex; gap: 8px; align-items: center; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 0.78rem; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border-strong); background: #f9fafb; color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge .dot { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; }
+  .badge.live { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-border); }
+  .badge.live .dot { background: #22c55e; }
+  .badge.local { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); }
+  .badge.local .dot { background: #f59e0b; }
+  .badge.none { color: var(--danger); background: #fef2f2; border-color: #fecaca; }
+  .badge.none .dot { background: #ef4444; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 42px; padding: 8px 14px; border-radius: 10px;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+    font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover { background: #f3f4f6; }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #1e40af; }
+  .btn.quiet { border-color: transparent; background: transparent; color: var(--accent); }
+  .btn:disabled { opacity: 0.55; cursor: default; }
+  .btn.small { min-height: 36px; padding: 6px 12px; font-size: 0.9rem; }
+
+  .banner {
+    margin: 12px 0 0; padding: 10px 12px; border-radius: 10px;
+    background: var(--warn-bg); border: 1px solid var(--warn-border); color: #7c2d12; font-size: 0.92rem;
+  }
+  .banner.error { background: #fef2f2; border-color: #fecaca; color: #7f1d1d; }
+
+  /* Stats */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 12px; }
+  .stat {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px 8px; text-align: center; box-shadow: var(--shadow);
+  }
+  .stat .n { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .stat .l { font-size: 0.74rem; color: var(--muted); margin-top: 2px; line-height: 1.25; }
+  .stat.ok .n { color: var(--ok); }
+  .stat.warn .n { color: var(--warn); }
+
+  /* Search & filters */
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px; box-shadow: var(--shadow);
+  }
+  .searchbox { position: relative; }
+  .searchbox svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+  .searchbox input {
+    width: 100%; min-height: 48px; padding: 10px 44px 10px 40px;
+    border: 1px solid var(--border-strong); border-radius: 12px; background: #fff; font-size: 16px;
+  }
+  .searchbox input:focus, .field input:focus, .field select:focus, select.ctl:focus {
+    outline: 2px solid #93c5fd; outline-offset: 1px; border-color: var(--accent);
+  }
+  .searchbox .clear {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    width: 36px; height: 36px; border: none; background: transparent; color: var(--faint);
+    font-size: 1.3rem; cursor: pointer; border-radius: 8px;
+  }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  label.lbl { display: block; font-size: 0.78rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  select.ctl {
+    width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border-strong);
+    border-radius: 10px; background: #fff; font-size: 16px;
+  }
+  .toggle {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 10px;
+    min-height: 44px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 10px;
+    cursor: pointer; user-select: none; background: #fff;
+  }
+  .toggle input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
+  .toggle.on { background: var(--accent-soft); border-color: #bfdbfe; color: #1e3a8a; }
+  .resultline { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 14px 2px 6px; color: var(--muted); font-size: 0.92rem; }
+  .resultline strong { color: var(--text); }
+
+  /* Voter list (mobile cards) */
+  .list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+  .voter { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); cursor: pointer; align-items: flex-start; }
+  .voter:last-child { border-bottom: none; }
+  .voter:hover { background: #f9fafb; }
+  .voter .main { flex: 1 1 auto; min-width: 0; }
+  .voter .name { font-size: 1.05rem; font-weight: 600; word-break: break-word; }
+  .voter .meta { color: var(--muted); font-size: 0.9rem; margin-top: 2px; word-break: break-word; }
+  .voter .meta .epic { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.86rem; color: #374151; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 0.82rem; font-weight: 600;
+    padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border);
+    background: #f9fafb; color: #374151; font-variant-numeric: tabular-nums;
+  }
+  .pill.phone { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-border); }
+  .pill.jjm { color: #1e40af; background: var(--accent-soft); border-color: #bfdbfe; }
+  .pill.missing { color: var(--faint); background: #f9fafb; border-style: dashed; font-weight: 500; }
+  .edit-btn {
+    flex: 0 0 auto; min-height: 38px; padding: 6px 12px; border-radius: 9px;
+    border: 1px solid #bfdbfe; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 0.9rem; cursor: pointer;
+  }
+  .empty { padding: 28px 16px; text-align: center; color: var(--muted); }
+  .more { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 0 0; color: var(--muted); font-size: 0.9rem; }
+  .more .btn { min-width: 200px; }
+
+  /* Desktop table */
+  table.desk { display: none; width: 100%; border-collapse: collapse; background: var(--surface); }
+  table.desk th {
+    text-align: left; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em;
+    color: var(--muted); font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--border); background: #f9fafb;
+    white-space: nowrap;
+  }
+  table.desk td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; font-size: 0.94rem; }
+  table.desk tr.row { cursor: pointer; }
+  table.desk tr.row:hover td { background: #f9fafb; }
+  table.desk td.name { font-weight: 600; }
+  table.desk .sub { color: var(--muted); font-size: 0.84rem; }
+
+  @media (min-width: 860px) {
+    .filters { grid-template-columns: 2fr 1fr 1.2fr; }
+    .toggle { grid-column: auto; }
+    .list .voter { display: none; }
+    table.desk { display: table; }
+    .brand h1 { font-size: 1.35rem; }
+    .stat .n { font-size: 1.6rem; }
+  }
+  @media (max-width: 420px) {
+    .stats { gap: 6px; }
+    .stat { padding: 8px 4px; }
+    .stat .n { font-size: 1.2rem; }
+    .stat .l { font-size: 0.7rem; }
+    .top-inner { padding: 8px 12px; }
+  }
+
+  /* Modal / bottom sheet */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(17, 24, 39, 0.45); z-index: 40;
+    display: none; align-items: flex-end; justify-content: center;
+  }
+  .overlay.show { display: flex; }
+  .sheet {
+    background: var(--surface); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto;
+    border-radius: 18px 18px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.15);
+  }
+  .grab { width: 40px; height: 4px; border-radius: 2px; background: #d1d5db; margin: 4px auto 10px; }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .sheet-head h2 { margin: 0; font-size: 1.2rem; line-height: 1.3; word-break: break-word; }
+  .icon-btn { border: none; background: #f3f4f6; width: 38px; height: 38px; border-radius: 50%; font-size: 1.3rem; cursor: pointer; color: var(--muted); flex: 0 0 auto; }
+  dl.details { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 12px 0 14px; padding: 12px; background: #f9fafb; border: 1px solid var(--border); border-radius: 12px; font-size: 0.94rem; }
+  dl.details dt { color: var(--muted); }
+  dl.details dd { margin: 0; font-weight: 500; word-break: break-word; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 5px; }
+  .field input, .field select {
+    width: 100%; min-height: 50px; padding: 10px 12px; font-size: 17px;
+    border: 1px solid var(--border-strong); border-radius: 12px; background: #fff;
+  }
+  .field .hint { font-size: 0.78rem; color: var(--faint); margin-top: 3px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .sheet-actions { display: flex; gap: 10px; margin-top: 6px; }
+  .sheet-actions .btn { flex: 1; min-height: 50px; font-size: 1rem; }
+  .form-msg { margin: 8px 0 0; font-size: 0.92rem; color: var(--danger); min-height: 1.2em; }
+  .spinner {
+    width: 18px; height: 18px; border: 2.5px solid rgba(255, 255, 255, 0.4); border-top-color: #fff;
+    border-radius: 50%; animation: spin 0.7s linear infinite; display: inline-block;
+  }
+  .spinner.dark { border-color: rgba(17, 24, 39, 0.2); border-top-color: var(--text); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (min-width: 640px) {
+    .overlay { align-items: center; padding: 20px; }
+    .sheet { border-radius: 18px; }
+    .grab { display: none; }
+  }
+
+  .toast {
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px);
+    background: #111827; color: #fff; padding: 12px 16px; border-radius: 12px; font-size: 0.94rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2); opacity: 0; pointer-events: none; transition: all 0.2s ease;
+    z-index: 60; max-width: calc(100% - 28px); text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.err { background: #991b1b; }
+  .loading { padding: 40px 16px; text-align: center; color: var(--muted); }
+  .foot { margin-top: 22px; text-align: center; color: var(--faint); font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <h1>Electionweb Voter Search</h1>
+      <div class="sub">138 - Madhugiri · Draft Electoral Roll 2027</div>
+    </div>
+    <span id="connBadge" class="badge"><span class="dot"></span><span id="connText">Connecting…</span></span>
+    <div class="actions">
+      <button id="refreshBtn" class="btn small" type="button" title="Reload from Google Sheet">↻ Refresh</button>
+      <button id="addBtn" class="btn small primary" type="button">+ Add Voter</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="banner" class="banner" hidden></div>
+
+  <section class="stats" aria-label="Summary">
+    <div class="stat"><div class="n" id="stTotal">–</div><div class="l">Total Records</div></div>
+    <div class="stat ok"><div class="n" id="stPhone">–</div><div class="l">Phone Filled</div></div>
+    <div class="stat warn"><div class="n" id="stRemain">–</div><div class="l">Phone Remaining</div></div>
+    <div class="stat"><div class="n" id="stJjm">–</div><div class="l">JJM NO Filled</div></div>
+  </section>
+
+  <section class="panel" aria-label="Search and filters">
+    <div class="searchbox">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
+             placeholder="Search name, EPIC, house, village, phone…" aria-label="Search voters">
+      <button id="clearQ" class="clear" type="button" aria-label="Clear search" hidden>×</button>
+    </div>
+    <div class="filters">
+      <div>
+        <label class="lbl" for="partSel">Part</label>
+        <select id="partSel" class="ctl"><option value="">All Parts</option></select>
+      </div>
+      <div>
+        <label class="lbl" for="genderSel">Gender</label>
+        <select id="genderSel" class="ctl">
+          <option value="">All</option>
+          <option value="Male">Male</option>
+          <option value="Female">Female</option>
+        </select>
+      </div>
+      <label class="toggle" id="missingWrap">
+        <input id="missingOnly" type="checkbox">
+        <span>Missing phone only</span>
+      </label>
+    </div>
+  </section>
+
+  <div class="resultline">
+    <span id="resultText">Loading voters…</span>
+    <button id="clearAll" class="btn small quiet" type="button" hidden>Clear filters</button>
+  </div>
+
+  <section class="list" id="list" aria-live="polite">
+    <div class="loading"><span class="spinner dark"></span> Loading voters…</div>
+  </section>
+  <div class="more" id="more" hidden>
+    <span id="shownText"></span>
+    <button id="moreBtn" class="btn" type="button">Load more</button>
+  </div>
+
+  <div class="foot" id="foot"></div>
+</main>
+
+<!-- Edit bottom sheet -->
+<div class="overlay" id="editOverlay" role="dialog" aria-modal="true" aria-labelledby="editName">
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="sheet-head">
+      <h2 id="editName"></h2>
+      <button class="icon-btn" type="button" data-close="editOverlay" aria-label="Close">×</button>
+    </div>
+    <dl class="details" id="editDetails"></dl>
+    <form id="editForm" autocomplete="off">
+      <div class="field">
+        <label for="editPhone">Phone Number</label>
+        <input id="editPhone" type="tel" inputmode="tel" placeholder="e.g. 9876543210">
+        <div class="hint">Leave empty to clear the saved number.</div>
+      </div>
+      <div class="field">
+        <label for="editJjm">JJM NO</label>
+        <input id="editJjm" type="text" inputmode="text" placeholder="e.g. 00123">
+      </div>
+      <div class="sheet-actions">
+        <button class="btn" type="button" data-close="editOverlay">Cancel</button>
+        <button class="btn primary" type="submit" id="saveBtn">Save to Sheet</button>
+      </div>
+      <p class="form-msg" id="editMsg"></p>
+    </form>
+  </div>
+</div>
+
+<!-- Add voter modal -->
+<div class="overlay" id="addOverlay" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="sheet-head">
+      <h2 id="addTitle">Add Voter</h2>
+      <button class="icon-btn" type="button" data-close="addOverlay" aria-label="Close">×</button>
+    </div>
+    <form id="addForm" autocomplete="off" style="margin-top:12px">
+      <div class="grid2">
+        <div class="field"><label for="aPart">Part No *</label><input id="aPart" name="Part No" inputmode="numeric" required></div>
+        <div class="field"><label for="aSerial">Serial No</label><input id="aSerial" name="Serial No" inputmode="numeric"></div>
+      </div>
+      <div class="field"><label for="aVillage">Section / Village</label><input id="aVillage" name="Section / Village"></div>
+      <div class="field"><label for="aEpic">EPIC No</label><input id="aEpic" name="EPIC No" autocapitalize="characters"></div>
+      <div class="field"><label for="aName">Name *</label><input id="aName" name="Name" required></div>
+      <div class="grid2">
+        <div class="field"><label for="aRelType">Relation Type</label>
+          <select id="aRelType" name="Relation Type">
+            <option value="">—</option><option>Fathers</option><option>Husbands</option><option>Mothers</option><option>Others</option>
+          </select></div>
+        <div class="field"><label for="aRelName">Relation Name</label><input id="aRelName" name="Relation Name"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="aHouse">House Number</label><input id="aHouse" name="House Number"></div>
+        <div class="field"><label for="aAge">Age</label><input id="aAge" name="Age" inputmode="numeric"></div>
+      </div>
+      <div class="field"><label for="aGender">Gender</label>
+        <select id="aGender" name="Gender"><option value="">—</option><option>Male</option><option>Female</option><option>Third Gender</option></select></div>
+      <div class="grid2">
+        <div class="field"><label for="aPhone">Phone Number</label><input id="aPhone" name="Phone Number" type="tel" inputmode="tel"></div>
+        <div class="field"><label for="aJjm">JJM NO</label><input id="aJjm" name="JJM NO"></div>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn" type="button" data-close="addOverlay">Cancel</button>
+        <button class="btn primary" type="submit" id="addSaveBtn">Add to Sheet</button>
+      </div>
+      <p class="form-msg" id="addMsg"></p>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+  var PAGE = 50;
+  var state = {
+    records: [], parts: [], stats: null, source: "", sheetTitle: "",
+    q: "", part: "", gender: "", missing: false, limit: PAGE,
+    filtered: [], editing: null, loading: false
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (n) { return Number(n || 0).toLocaleString("en-IN"); };
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  };
+  var norm = function (s) { return String(s || "").toLowerCase().replace(/\s+/g, " ").trim(); };
+
+  function relationLabel(t) {
+    t = String(t || "").trim();
+    if (!t) return "Relation";
+    return t.replace(/s$/i, "");
+  }
+
+  function prep(r) {
+    r._nameL = norm(r["Name"]);
+    r._hay = [r["Name"], r["Relation Name"], r["EPIC No"], r["House Number"], r["Section / Village"],
+      r["Part No"], r["Serial No"], r["Phone Number"], r["JJM NO"]].join(" ").toLowerCase();
+    return r;
+  }
+
+  function score(r, q, tokens) {
+    if (r._nameL === q) return 0;
+    if (r._nameL.indexOf(q) === 0) return 1;
+    if (r._nameL.indexOf(q) !== -1) return 2;
+    var allInName = tokens.every(function (t) { return r._nameL.indexOf(t) !== -1; });
+    return allInName ? 3 : 4;
+  }
+
+  function applyFilters(resetLimit) {
+    if (resetLimit) state.limit = PAGE;
+    var q = norm(state.q);
+    var tokens = q ? q.split(" ") : [];
+    var out = [];
+    for (var i = 0; i < state.records.length; i++) {
+      var r = state.records[i];
+      if (state.part && String(r["Part No"]) !== state.part) continue;
+      if (state.gender && String(r["Gender"]).toLowerCase() !== state.gender.toLowerCase()) continue;
+      if (state.missing && r["Phone Number"]) continue;
+      if (tokens.length) {
+        var ok = true;
+        for (var j = 0; j < tokens.length; j++) {
+          if (r._hay.indexOf(tokens[j]) === -1) { ok = false; break; }
+        }
+        if (!ok) continue;
+      }
+      out.push(r);
+    }
+    if (q) {
+      out = out.map(function (r) { return { r: r, s: score(r, q, tokens) }; })
+        .sort(function (a, b) { return a.s - b.s || a.r.id - b.r.id; })
+        .map(function (x) { return x.r; });
+    }
+    state.filtered = out;
+    render();
+  }
+
+  function pills(r) {
+    var p = r["Phone Number"]
+      ? '<span class="pill phone">📞 ' + esc(r["Phone Number"]) + "</span>"
+      : '<span class="pill missing">Phone: not added</span>';
+    var j = r["JJM NO"]
+      ? '<span class="pill jjm">JJM ' + esc(r["JJM NO"]) + "</span>"
+      : '<span class="pill missing">JJM: —</span>';
+    return '<div class="pills">' + p + j + "</div>";
+  }
+
+  function cardHtml(r) {
+    return '<article class="voter" data-id="' + r.id + '" tabindex="0" role="button" aria-label="Edit ' + esc(r["Name"]) + '">' +
+      '<div class="main">' +
+        '<div class="name">' + esc(r["Name"] || "(no name)") + "</div>" +
+        '<div class="meta">' + esc(relationLabel(r["Relation Type"])) + ": " + esc(r["Relation Name"] || "—") +
+          " · House " + esc(r["House Number"] || "—") + " · Age " + esc(r["Age"] || "—") + " · " + esc(r["Gender"] || "—") + "</div>" +
+        '<div class="meta">Part ' + esc(r["Part No"]) + " · Serial " + esc(r["Serial No"]) + " · " + esc(r["Section / Village"]) +
+          ' · <span class="epic">' + esc(r["EPIC No"] || "—") + "</span></div>" +
+        pills(r) +
+      "</div>" +
+      '<button class="edit-btn" type="button" data-edit="' + r.id + '">Edit</button>' +
+    "</article>";
+  }
+
+  function tableHtml(rows) {
+    var h = '<table class="desk"><thead><tr>' +
+      "<th>Name / Relation</th><th>EPIC No</th><th>Part · Serial</th><th>House</th><th>Age / Gender</th><th>Section / Village</th><th>Phone Number</th><th>JJM NO</th><th></th>" +
+      "</tr></thead><tbody>";
+    rows.forEach(function (r) {
+      h += '<tr class="row" data-id="' + r.id + '">' +
+        '<td class="name">' + esc(r["Name"]) + '<div class="sub">' + esc(relationLabel(r["Relation Type"])) + ": " + esc(r["Relation Name"] || "—") + "</div></td>" +
+        '<td><span class="epic">' + esc(r["EPIC No"] || "—") + "</span></td>" +
+        "<td>" + esc(r["Part No"]) + " · " + esc(r["Serial No"]) + "</td>" +
+        "<td>" + esc(r["House Number"] || "—") + "</td>" +
+        "<td>" + esc(r["Age"] || "—") + " / " + esc(r["Gender"] || "—") + "</td>" +
+        "<td>" + esc(r["Section / Village"]) + "</td>" +
+        "<td>" + (r["Phone Number"] ? '<span class="pill phone">' + esc(r["Phone Number"]) + "</span>" : '<span class="pill missing">Not added</span>') + "</td>" +
+        "<td>" + (r["JJM NO"] ? '<span class="pill jjm">' + esc(r["JJM NO"]) + "</span>" : '<span class="pill missing">—</span>') + "</td>" +
+        '<td><button class="edit-btn" type="button" data-edit="' + r.id + '">Edit</button></td>' +
+      "</tr>";
+    });
+    return h + "</tbody></table>";
+  }
+
+  function render() {
+    var list = $("list");
+    var total = state.records.length;
+    var n = state.filtered.length;
+    var q = norm(state.q);
+    var active = q || state.part || state.gender || state.missing;
+    $("resultText").innerHTML = "<strong>" + fmt(n) + "</strong> " + (active ? "matching " : "") + (n === 1 ? "voter" : "voters") +
+      (q ? ' for "' + esc(state.q.trim()) + '"' : "") + " · " + fmt(total) + " total";
+    $("clearAll").hidden = !active;
+    $("clearQ").hidden = !state.q;
+
+    if (!total && !state.loading) {
+      list.innerHTML = '<div class="empty">No voter data loaded yet.</div>';
+      $("more").hidden = true;
+      return;
+    }
+    if (!n) {
+      list.innerHTML = '<div class="empty">No voters match. Try fewer letters or a different spelling.</div>';
+      $("more").hidden = true;
+      return;
+    }
+    var shown = state.filtered.slice(0, state.limit);
+    var html = "";
+    for (var i = 0; i < shown.length; i++) html += cardHtml(shown[i]);
+    list.innerHTML = html + tableHtml(shown);
+    $("more").hidden = false;
+    $("shownText").textContent = "Showing " + fmt(shown.length) + " of " + fmt(n);
+    $("moreBtn").hidden = shown.length >= n;
+    $("moreBtn").textContent = "Load " + fmt(Math.min(PAGE, n - shown.length)) + " more";
+  }
+
+  function renderStats(s) {
+    if (!s) return;
+    $("stTotal").textContent = fmt(s.total);
+    $("stPhone").textContent = fmt(s.phone_filled);
+    $("stRemain").textContent = fmt(s.phone_remaining);
+    $("stJjm").textContent = fmt(s.jjm_filled);
+  }
+
+  function renderConnection(d) {
+    var b = $("connBadge");
+    b.className = "badge";
+    if (d.source === "sheets") {
+      b.classList.add("live");
+      $("connText").textContent = "Google Sheet connected";
+      b.title = (d.source_label || "") + (d.sheet_title ? " · " + d.sheet_title : "");
+    } else if (d.source === "local") {
+      b.classList.add("local");
+      $("connText").textContent = "Local test file";
+    } else {
+      b.classList.add("none");
+      $("connText").textContent = "Not connected";
+    }
+    var banner = $("banner");
+    var msg = [d.banner, d.error].filter(Boolean).join(" ");
+    banner.hidden = !msg;
+    banner.textContent = msg;
+    banner.className = "banner" + (d.error ? " error" : "");
+    $("foot").textContent = d.source === "sheets"
+      ? "Connected to " + (d.source_label || "Google Sheet").replace(/^Google Sheet: /, "") + (d.sheet_title ? " · " + d.sheet_title : "")
+      : (d.source_label || "");
+  }
+
+  function renderParts() {
+    var sel = $("partSel");
+    var cur = state.part;
+    var counts = {};
+    state.records.forEach(function (r) { var p = String(r["Part No"]); counts[p] = (counts[p] || 0) + 1; });
+    var html = '<option value="">All Parts (' + fmt(state.records.length) + ")</option>";
+    state.parts.forEach(function (p) {
+      html += '<option value="' + esc(p) + '">Part ' + esc(p) + " (" + fmt(counts[p] || 0) + ")</option>";
+    });
+    sel.innerHTML = html;
+    sel.value = cur;
+    if (sel.value !== cur) { state.part = ""; sel.value = ""; }
+  }
+
+  function loadData(d, keepView) {
+    state.records = (d.records || []).map(prep);
+    state.parts = d.parts || [];
+    state.stats = d.stats;
+    renderStats(d.stats);
+    renderConnection(d);
+    renderParts();
+    applyFilters(!keepView);
+  }
+
+  function fetchJson(url, opts) {
+    return fetch(url, opts).then(function (res) {
+      return res.json().catch(function () { return { ok: false, error: "Server error (" + res.status + ")" }; })
+        .then(function (body) {
+          if (!res.ok || body.ok === false) throw new Error(body.error || ("Request failed (" + res.status + ")"));
+          return body;
+        });
+    });
+  }
+
+  function load(refresh) {
+    state.loading = true;
+    var btn = $("refreshBtn");
+    if (refresh) { btn.disabled = true; btn.innerHTML = '<span class="spinner dark"></span> Refreshing'; }
+    return fetchJson(refresh ? "/api/refresh" : "/api/voters", refresh ? { method: "POST" } : undefined)
+      .then(function (d) {
+        state.loading = false;
+        loadData(d, true);
+        if (refresh) toast("Reloaded " + fmt(d.records.length) + " voters from " + (d.source === "sheets" ? "Google Sheet" : "data source"));
+      })
+      .catch(function (e) {
+        state.loading = false;
+        $("list").innerHTML = '<div class="empty">Could not load voters: ' + esc(e.message) + "</div>";
+        toast("Could not load voters: " + e.message, true);
+      })
+      .then(function () {
+        btn.disabled = false;
+        btn.innerHTML = "↻ Refresh";
+      });
+  }
+
+  var toastTimer = null;
+  function toast(msg, err) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.className = "toast show" + (err ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = "toast"; }, err ? 4500 : 2800);
+  }
+
+  function openOverlay(id) {
+    $(id).classList.add("show");
+    document.body.style.overflow = "hidden";
+  }
+  function closeOverlay(id) {
+    $(id).classList.remove("show");
+    if (!document.querySelector(".overlay.show")) document.body.style.overflow = "";
+  }
+
+  function findById(id) {
+    for (var i = 0; i < state.records.length; i++) if (state.records[i].id === id) return state.records[i];
+    return null;
+  }
+
+  function openEdit(id) {
+    var r = findById(id);
+    if (!r) return;
+    state.editing = r;
+    $("editName").textContent = r["Name"] || "(no name)";
+    var rows = [
+      ["Relation", relationLabel(r["Relation Type"]) + ": " + (r["Relation Name"] || "—")],
+      ["EPIC No", r["EPIC No"] || "—"],
+      ["Part · Serial", "Part " + r["Part No"] + " · Serial " + r["Serial No"]],
+      ["House Number", r["House Number"] || "—"],
+      ["Age / Gender", (r["Age"] || "—") + " / " + (r["Gender"] || "—")],
+      ["Section / Village", r["Section / Village"] || "—"]
+    ];
+    $("editDetails").innerHTML = rows.map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd>"; }).join("");
+    $("editPhone").value = r["Phone Number"] || "";
+    $("editJjm").value = r["JJM NO"] || "";
+    $("editMsg").textContent = "";
+    openOverlay("editOverlay");
+    setTimeout(function () { try { $("editPhone").focus({ preventScroll: true }); } catch (e) {} }, 150);
+  }
+
+  function setBusy(btn, busy, label, busyLabel) {
+    btn.disabled = busy;
+    btn.innerHTML = busy ? '<span class="spinner"></span> ' + busyLabel : label;
+  }
+
+  $("editForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var r = state.editing;
+    if (!r) return;
+    var btn = $("saveBtn");
+    $("editMsg").textContent = "";
+    setBusy(btn, true, "Save to Sheet", "Saving…");
+    fetchJson("/api/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        row: r.row, epic: r["EPIC No"], part: r["Part No"], serial: r["Serial No"], name: r["Name"],
+        phone: $("editPhone").value.trim(), jjm: $("editJjm").value.trim()
+      })
+    }).then(function (d) {
+      var rec = d.record;
+      r["Phone Number"] = rec["Phone Number"];
+      r["JJM NO"] = rec["JJM NO"];
+      prep(r);
+      renderStats(d.stats);
+      applyFilters(false);
+      closeOverlay("editOverlay");
+      toast("Saved " + (r["Name"] || "voter") + " · Phone: " + (r["Phone Number"] || "—") + " · JJM: " + (r["JJM NO"] || "—"));
+    }).catch(function (e) {
+      $("editMsg").textContent = "Not saved: " + e.message;
+    }).then(function () {
+      setBusy(btn, false, "Save to Sheet", "");
+    });
+  });
+
+  $("addForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var form = ev.target;
+    var payload = {};
+    Array.prototype.forEach.call(form.elements, function (el) {
+      if (el.name) payload[el.name] = String(el.value || "").trim();
+    });
+    if (!payload["Name"]) { $("addMsg").textContent = "Name is required."; return; }
+    if (!payload["Part No"]) { $("addMsg").textContent = "Part No is required."; return; }
+    var btn = $("addSaveBtn");
+    $("addMsg").textContent = "";
+    setBusy(btn, true, "Add to Sheet", "Adding…");
+    fetchJson("/api/add", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+    }).then(function (d) {
+      loadData(d.data, true);
+      form.reset();
+      closeOverlay("addOverlay");
+      toast("Added " + payload["Name"] + " to the Sheet");
+    }).catch(function (e) {
+      $("addMsg").textContent = "Not added: " + e.message;
+    }).then(function () {
+      setBusy(btn, false, "Add to Sheet", "");
+    });
+  });
+
+  // Events
+  $("q").addEventListener("input", function (e) { state.q = e.target.value; applyFilters(true); });
+  $("clearQ").addEventListener("click", function () { state.q = ""; $("q").value = ""; applyFilters(true); $("q").focus(); });
+  $("partSel").addEventListener("change", function (e) { state.part = e.target.value; applyFilters(true); });
+  $("genderSel").addEventListener("change", function (e) { state.gender = e.target.value; applyFilters(true); });
+  $("missingOnly").addEventListener("change", function (e) {
+    state.missing = e.target.checked;
+    $("missingWrap").classList.toggle("on", state.missing);
+    applyFilters(true);
+  });
+  $("clearAll").addEventListener("click", function () {
+    state.q = ""; state.part = ""; state.gender = ""; state.missing = false;
+    $("q").value = ""; $("partSel").value = ""; $("genderSel").value = "";
+    $("missingOnly").checked = false; $("missingWrap").classList.remove("on");
+    applyFilters(true);
+  });
+  $("moreBtn").addEventListener("click", function () { state.limit += PAGE; render(); });
+  $("refreshBtn").addEventListener("click", function () { load(true); });
+  $("addBtn").addEventListener("click", function () { $("addMsg").textContent = ""; openOverlay("addOverlay"); });
+
+  $("list").addEventListener("click", function (e) {
+    var t = e.target.closest("[data-id]");
+    if (!t) return;
+    openEdit(Number(t.getAttribute("data-id")));
+  });
+  $("list").addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var t = e.target.closest(".voter[data-id]");
+    if (!t) return;
+    e.preventDefault();
+    openEdit(Number(t.getAttribute("data-id")));
+  });
+  document.addEventListener("click", function (e) {
+    var c = e.target.closest("[data-close]");
+    if (c) { closeOverlay(c.getAttribute("data-close")); return; }
+    if (e.target.classList && e.target.classList.contains("overlay")) closeOverlay(e.target.id);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { closeOverlay("editOverlay"); closeOverlay("addOverlay"); }
+  });
+
+  load(false);
+})();
+</script>
+</body>
+</html>

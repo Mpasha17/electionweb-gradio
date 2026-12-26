@@ -1,9 +1,9 @@
-# Electionweb – Voter Search & Phone Entry (Gradio + Google Sheets)
+# Electionweb – Voter Search & Phone Entry (HTML + Google Sheets)
 
 A simple, mobile-friendly web app for the 138 - Madhugiri electoral roll data.
 
-- **Search & Update tab**: search by name, relative's name, EPIC No, house number, village, part, serial, phone or JJM NO (case-insensitive, several words allowed). Filter by part, or tick **Missing phone only**. Tap a row to select that voter, type the **Phone Number** and/or **JJM NO**, and press **Save Phone / JJM to Sheet**. The app writes to the **All Voters** sheet and to the matching **Part NNN** sheet. Before writing, it checks the EPIC No (or Part + Serial + Name), so it never overwrites the wrong row, even if the sheet was re-sorted.
-- **Add Voter tab**: adds a new voter to **All Voters** and to the matching **Part NNN** sheet.
+- **Search & Update**: search by name, relative's name, EPIC No, house number, village, part, serial, phone or JJM NO (case-insensitive, several words allowed). Filter by part, or tick **Missing phone only**. Tap a voter card (or its **Edit** button) to open the edit sheet, type the **Phone Number** and/or **JJM NO**, and press **Save to Sheet**. The app writes to the **All Voters** sheet and to the matching **Part NNN** sheet. Before writing, it checks the EPIC No (or Part + Serial + Name), so it never overwrites the wrong row, even if the sheet was re-sorted.
+- **+ Add Voter**: adds a new voter to **All Voters** and to the matching **Part NNN** sheet.
 - **Refresh from Sheet**: reloads the data from Google Sheets (for example after someone edits the Sheet directly). Searches use an in-memory copy, so they are instant and don't hit Google API limits.
 - A stats bar shows total records, phone numbers filled and phone numbers remaining.
 
@@ -35,7 +35,7 @@ Sheets in the workbook: Summary, All Voters, Part 119, Part 120, Part 134, Part 
 ## Step 3 – Deploy on Hugging Face Spaces (no Git needed)
 
 1. Create a free account at https://huggingface.co and go to https://huggingface.co/new-space
-2. Enter a name (e.g. "electionweb"), choose **Gradio** as the SDK, pick the blank template, choose **Public** or **Private**, and click **Create Space**.
+2. Enter a name (e.g. "electionweb"), pick the blank template, choose **Public** or **Private**, and click **Create Space**.
 3. In the Space, open the **Files** tab → **+ Add file → Upload files**. Upload **app.py** and **requirements.txt**, then click **Commit changes to main**.
 4. Open the Space's **Settings** and find **Variables and secrets**:
    - Click **New secret**. Name: GOOGLE_SERVICE_ACCOUNT_JSON. Value: the entire contents of the JSON key file (paste everything, including the opening and closing curly braces).
